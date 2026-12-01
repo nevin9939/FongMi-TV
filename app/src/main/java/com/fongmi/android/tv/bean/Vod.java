@@ -24,8 +24,12 @@ import org.simpleframework.xml.Root;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 @Root(strict = false)
 public class Vod implements Parcelable, Diffable<Vod> {
@@ -124,7 +128,8 @@ public class Vod implements Parcelable, Diffable<Vod> {
     }
 
     public String getVodName() {
-        return TextUtils.isEmpty(vodName) ? "" : Html.fromHtml(vodName, Html.FROM_HTML_MODE_LEGACY).toString().trim();
+        // Patch: Html.fromHtml(String,int) requires API 24; use the legacy single-arg form (equivalent behavior) for Android 6.0
+        return TextUtils.isEmpty(vodName) ? "" : Html.fromHtml(vodName).toString().trim();
     }
 
     public void setVodName(String vodName) {
@@ -289,12 +294,18 @@ public class Vod implements Parcelable, Diffable<Vod> {
         return this;
     }
 
+    // Patch: blocked play-source codes (poisoned/hijacked content). Empty for now —
+    // mym3u8 (猫眼资源) was released from the static blocklist to test the runtime
+    // duration-based detection in VideoActivity (it should auto-remove the 21s porn loop).
+    private static final Set<String> BLOCKED_FROM = new HashSet<>();
+
     public void setVodFlags() {
         String[] playFlags = getVodPlayFrom().split("\\$\\$\\$");
         String[] playUrls = getVodPlayUrl().split("\\$\\$\\$");
         for (int i = 0; i < playFlags.length; i++) {
             if (playFlags[i].isEmpty() || i >= playUrls.length) continue;
-            Flag item = Flag.create(playFlags[i].trim());
+            if (BLOCKED_FROM.contains(playFlags[i].trim().toLowerCase())) continue;
+            Flag item = Flag.create(friendlyName(playFlags[i].trim()));
             item.createEpisode(playUrls[i]);
             getVodFlags().add(item);
         }
@@ -302,6 +313,94 @@ public class Vod implements Parcelable, Diffable<Vod> {
             if (item.getUrls() == null) continue;
             item.createEpisode(item.getUrls());
         }
+    }
+
+    // Patch: MacCMS provide APIs return raw play-source codes (e.g. "1080zyk", "mtm3u8") without friendly
+    // names. Priority: industry-common name (COMMON_NAMES) > site-official name from feikuai.in
+    // playerconfig.js (OFFICIAL_NAMES) > backup common codes > show raw code as-is.
+    private static final Map<String, String> COMMON_NAMES = new HashMap<>();
+    private static final Map<String, String> OFFICIAL_NAMES = new HashMap<>();
+    private static final Map<String, String> PLAY_FROM_NAMES = new HashMap<>();
+
+    static {
+        // ===== 1. 行业通用名称（优先级最高）=====
+        COMMON_NAMES.put("ffm3u8", "非凡");
+        COMMON_NAMES.put("bfzym3u8", "暴风");
+        COMMON_NAMES.put("rym3u8", "如意");
+        COMMON_NAMES.put("1080zyk", "1080资源");
+        COMMON_NAMES.put("1080zy", "1080资源");
+        COMMON_NAMES.put("dyttm3u8", "电影天堂");
+        COMMON_NAMES.put("wsym3u8", "无水印");
+        COMMON_NAMES.put("lzm3u8", "量子资源");
+        COMMON_NAMES.put("hnm3u8", "红牛资源");
+        COMMON_NAMES.put("jsm3u8", "极速资源");
+        COMMON_NAMES.put("tkm3u8", "天空资源");
+        COMMON_NAMES.put("zuidam3u8", "最大资源");
+        COMMON_NAMES.put("ukm3u8", "U酷资源");
+        COMMON_NAMES.put("dbm3u8", "DB资源");
+        COMMON_NAMES.put("gsm3u8", "光速资源");
+        COMMON_NAMES.put("jinyingm3u8", "金鹰资源");
+        COMMON_NAMES.put("sdm3u8", "闪电资源");
+        COMMON_NAMES.put("ruyi", "如意资源");
+        COMMON_NAMES.put("mtm3u8", "茅台资源");
+        COMMON_NAMES.put("modum3u8", "魔都资源");
+        COMMON_NAMES.put("mym3u8", "猫眼资源");
+        COMMON_NAMES.put("wjm3u8", "无尽资源");
+        COMMON_NAMES.put("ikm3u8", "ikun资源");
+        COMMON_NAMES.put("xlm3u8", "新浪资源");
+        COMMON_NAMES.put("okm3u8", "OK资源");
+        COMMON_NAMES.put("tpm3u8", "淘片资源");
+        COMMON_NAMES.put("heimuer", "黑木耳资源");
+        COMMON_NAMES.put("hhm3u8", "火狐资源");
+        COMMON_NAMES.put("mzm3u8", "魔爪资源");
+        COMMON_NAMES.put("wwm3u8", "旺旺资源");
+        COMMON_NAMES.put("snm3u8", "索尼资源");
+        COMMON_NAMES.put("subm3u8", "速播资源");
+        COMMON_NAMES.put("360zy", "360资源");
+        COMMON_NAMES.put("wolong", "卧龙资源");
+        COMMON_NAMES.put("hym3u8", "虎牙资源");
+        COMMON_NAMES.put("hw8", "HW资源");
+        COMMON_NAMES.put("feikuaitv", "超清");
+        COMMON_NAMES.put("mgtv", "芒果视频");
+        COMMON_NAMES.put("pptv", "PPTV视频");
+        COMMON_NAMES.put("letv", "乐视视频");
+        COMMON_NAMES.put("sohu", "搜狐视频");
+        COMMON_NAMES.put("qiyi", "奇艺视频");
+        COMMON_NAMES.put("youku", "优酷视频");
+        COMMON_NAMES.put("qq", "腾讯视频");
+        COMMON_NAMES.put("bilibili", "哔哩哔哩");
+
+        // ===== 2. feikuai.in 官方映射（playerconfig.js，通用表没有时兜底）=====
+        OFFICIAL_NAMES.put("wjwsym3u8", "无尽③");
+        OFFICIAL_NAMES.put("jlm3u8", "jlm3u8播放器");
+        OFFICIAL_NAMES.put("xiguam3u8", "xiguam3u8播放器");
+        OFFICIAL_NAMES.put("ytm3u8", "ytm3u8播放器");
+        OFFICIAL_NAMES.put("dplayer", "DPlayer-H5播放器");
+        OFFICIAL_NAMES.put("videojs", "videojs-H5播放器");
+        OFFICIAL_NAMES.put("iframe", "iframe外链数据");
+        OFFICIAL_NAMES.put("link", "外链数据");
+        OFFICIAL_NAMES.put("swf", "Flash文件");
+        OFFICIAL_NAMES.put("flv", "Flv文件");
+        OFFICIAL_NAMES.put("IPTVm3u8", "电视直播");
+
+        // ===== 3. 备用映射：其他常见采集站（官方表没有的码）=====
+        PLAY_FROM_NAMES.put("mtyun", "茅台云");
+        PLAY_FROM_NAMES.put("kcm3u8", "快车");
+        PLAY_FROM_NAMES.put("360m3u8", "360");
+        PLAY_FROM_NAMES.put("nnm3u8", "牛牛");
+        PLAY_FROM_NAMES.put("yym3u8", "鸭鸭");
+        PLAY_FROM_NAMES.put("bdm3u8", "百度");
+        PLAY_FROM_NAMES.put("kyun", "快云");
+    }
+
+    private static String friendlyName(String code) {
+        String name = COMMON_NAMES.containsKey(code) ? COMMON_NAMES.get(code)
+                : COMMON_NAMES.containsKey(code.toLowerCase()) ? COMMON_NAMES.get(code.toLowerCase())
+                : OFFICIAL_NAMES.containsKey(code) ? OFFICIAL_NAMES.get(code)
+                : OFFICIAL_NAMES.containsKey(code.toLowerCase()) ? OFFICIAL_NAMES.get(code.toLowerCase())
+                : PLAY_FROM_NAMES.containsKey(code) ? PLAY_FROM_NAMES.get(code)
+                : PLAY_FROM_NAMES.get(code.toLowerCase());
+        return name != null ? name : code;
     }
 
     @Override

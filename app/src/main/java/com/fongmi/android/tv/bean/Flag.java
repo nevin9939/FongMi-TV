@@ -36,6 +36,7 @@ public class Flag implements Parcelable, Diffable<Flag> {
 
     private boolean activated;
     private int position;
+    private int speed; // Patch: measured ms to first byte of first episode; 0=not tested, -1=timeout/fail
 
     public static Flag create(String flag) {
         return new Flag(flag).trans();
@@ -62,6 +63,26 @@ public class Flag implements Parcelable, Diffable<Flag> {
 
     public void setFlag(String flag) {
         this.flag = flag;
+    }
+
+    public int getSpeed() {
+        return speed;
+    }
+
+    public void setSpeed(int speed) {
+        this.speed = speed;
+    }
+
+    public String getSpeedText() {
+        if (speed == 0) return "";
+        if (speed < 0) return "超时";
+        return speed >= 1000 ? String.format(Locale.US, "%.1f秒", speed / 1000f) : speed + "ms";
+    }
+
+    public int getSpeedColor() {
+        if (speed < 0 || speed >= 3000) return 0xFFEF5350;
+        if (speed < 1000) return 0xFF66BB6A;
+        return 0xFFFFB300;
     }
 
     public String getUrls() {

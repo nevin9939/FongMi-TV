@@ -53,6 +53,8 @@ public class SiteViewModel extends ViewModel {
     public final MutableLiveData<Result> player;
     public final MutableLiveData<Result> search;
     public final MutableLiveData<Result> action;
+    public final MutableLiveData<Boolean> searching;
+    private final AtomicInteger searchGen;
 
     public SiteViewModel() {
         taskId = new AtomicInteger(0);
@@ -61,6 +63,8 @@ public class SiteViewModel extends ViewModel {
         player = new MutableLiveData<>();
         search = new MutableLiveData<>();
         action = new MutableLiveData<>();
+        searching = new MutableLiveData<>();
+        searchGen = new AtomicInteger(0);
         searchFuture = new ArrayList<>();
         executor = Executors.newSingleThreadExecutor();
     }
@@ -103,7 +107,7 @@ public class SiteViewModel extends ViewModel {
                 try (Response response = OkHttp.newCall(site.getApi(), site.getHeaders()).execute()) {
                     String homeContent = response.body().string();
                     SpiderDebug.log("home", homeContent);
-                    return fetchPic(site, Result.fromType(site.getType(), homeContent));
+                    return fetchPic(site, resolvePics(site, Result.fromType(site.getType(), homeContent)));
                 }
             }
         });
@@ -127,7 +131,7 @@ public class SiteViewModel extends ViewModel {
                 params.put("pg", page);
                 String categoryContent = call(site, params);
                 SpiderDebug.log("category", categoryContent);
-                return Result.fromType(site.getType(), categoryContent);
+                return resolvePics(site, Result.fromType(site.getType(), categoryContent));
             }
         });
     }
@@ -158,7 +162,7 @@ public class SiteViewModel extends ViewModel {
                 params.put("ids", id);
                 String detailContent = call(site, params);
                 SpiderDebug.log("detail", detailContent);
-                Result result = Result.fromType(site.getType(), detailContent);
+                Result result = resolvePics(site, Result.fromType(site.getType(), detailContent));
                 if (!result.getList().isEmpty()) result.getList().get(0).setVodFlags();
                 if (!result.getList().isEmpty()) Source.get().parse(result.getList().get(0).getVodFlags());
                 return result;
@@ -216,7 +220,23 @@ public class SiteViewModel extends ViewModel {
 
     public void searchContent(List<Site> sites, String keyword, boolean quick) {
         stopSearch();
-        sites.forEach(site -> searchFuture.add(App.submitSearch(SearchTask.create(this, site, keyword, quick).run())));
+        int gen = searchGen.incrementAndGet();
+        searching.postValue(Boolean.TRUE);
+        List<Future<?>> futures = new ArrayList<>();
+        sites.forEach(site -> futures.add(App.submitSearch(SearchTask.create(this, site, keyword, quick).run())));
+        searchFuture.addAll(futures);
+        App.submit(() -> {
+            while (futures.stream().anyMatch(future -> !future.isDone())) {
+                if (searchGen.get() != gen) return null;
+                try {
+                    Thread.sleep(300);
+                } catch (InterruptedException e) {
+                    return null;
+                }
+            }
+            if (searchGen.get() == gen) searching.postValue(Boolean.FALSE);
+            return null;
+        });
     }
 
     public void searchContent(Site site, String keyword, boolean quick, String page) {
@@ -243,6 +263,7 @@ public class SiteViewModel extends ViewModel {
     }
 
     public Result fetchPic(Site site, Result result) throws Exception {
+        resolvePics(site, result);
         if (site.getType() > 2 || result.getList().isEmpty() || !result.getList().get(0).getVodPic().isEmpty()) return result;
         ArrayList<String> ids = new ArrayList<>();
         boolean empty = site.getCategories().isEmpty();
@@ -252,9 +273,24 @@ public class SiteViewModel extends ViewModel {
         params.put("ac", site.getType() == 0 ? "videolist" : "detail");
         params.put("ids", TextUtils.join(",", ids));
         try (Response response = OkHttp.newCall(site.getApi(), site.getHeaders(), params).execute()) {
-            result.setList(Result.fromType(site.getType(), response.body().string()).getList());
+            result.setList(resolvePics(site, Result.fromType(site.getType(), response.body().string())).getList());
             return result;
         }
+    }
+
+    // Patch: some MacCMS APIs return vod_pic as a relative path (e.g. "/upload/vod/x.jpg")
+    // while others return absolute URLs — that's why some covers load and some don't.
+    // Resolve relative paths against the API origin (scheme + host of site.getApi()).
+    public Result resolvePics(Site site, Result result) {
+        if (result == null || result.getList().isEmpty()) return result;
+        okhttp3.HttpUrl api = okhttp3.HttpUrl.parse(site.getApi());
+        if (api == null) return result;
+        String origin = api.scheme() + "://" + api.host();
+        for (Vod item : result.getList()) {
+            String pic = item.getVodPic();
+            if (pic.startsWith("/") && !pic.startsWith("//")) item.setVodPic(origin + pic);
+        }
+        return result;
     }
 
     private void execute(MutableLiveData<Result> result, Callable<Result> callable) {

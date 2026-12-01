@@ -1,6 +1,7 @@
 package com.fongmi.android.tv.ui.presenter;
 
 import android.view.LayoutInflater;
+import android.view.View;
 import android.view.ViewGroup;
 
 import androidx.annotation.NonNull;
@@ -40,6 +41,10 @@ public class FlagPresenter extends Presenter {
         ViewHolder holder = (ViewHolder) viewHolder;
         holder.binding.text.setText(item.getShow());
         holder.binding.text.setActivated(item.isActivated());
+        String speedText = item.getSpeedText();
+        holder.binding.speed.setText(speedText);
+        holder.binding.speed.setVisibility(speedText.isEmpty() ? View.GONE : View.VISIBLE);
+        holder.binding.speed.setTextColor(item.getSpeedColor());
         holder.binding.text.setNextFocusDownId(nextFocusDown);
         setOnClickListener(holder, view -> listener.onItemClick(item));
     }

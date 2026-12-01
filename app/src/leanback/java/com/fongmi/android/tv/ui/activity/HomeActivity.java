@@ -250,6 +250,15 @@ public class HomeActivity extends BaseActivity implements CustomTitleView.Listen
     }
 
     private void addVideo(Result result) {
+        // Patch: dump parsed result (types/list) for diagnosis on devices where logcat is suppressed
+        try {
+            java.io.File dump = new java.io.File(android.os.Environment.getExternalStorageDirectory(), "Download/home_result.json");
+            java.io.FileWriter fw = new java.io.FileWriter(dump, false);
+            fw.write(result.toString());
+            fw.close();
+        } catch (Throwable e) {
+            e.printStackTrace();
+        }
         Style style = result.getStyle(getHome().getStyle());
         if (style.isList()) mAdapter.addAll(mAdapter.size(), result.getList());
         else addGrid(result.getList(), style);

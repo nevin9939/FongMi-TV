@@ -112,7 +112,8 @@ public class Util {
 
     public static String clean(String text) {
         StringBuilder sb = new StringBuilder();
-        text = Html.fromHtml(text, Html.FROM_HTML_MODE_LEGACY).toString().replace("\u00A0", "").replace("\u3000", "");
+        // Patch: Html.fromHtml(String,int) requires API 24; use the legacy single-arg form for Android 6.0
+        text = Html.fromHtml(text).toString().replace("\u00A0", "").replace("\u3000", "");
         for (String line : text.split("\\r?\\n")) if (!line.isEmpty()) sb.append(line.trim()).append("\n");
         return substring(sb.toString());
     }

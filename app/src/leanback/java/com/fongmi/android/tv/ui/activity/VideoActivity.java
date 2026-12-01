@@ -81,6 +81,7 @@ import com.fongmi.android.tv.utils.ResUtil;
 import com.fongmi.android.tv.utils.Sniffer;
 import com.fongmi.android.tv.utils.Traffic;
 import com.github.bassaer.library.MDColor;
+import com.github.catvod.net.OkHttp;
 import com.github.catvod.utils.Trans;
 
 import org.greenrobot.eventbus.Subscribe;
@@ -92,6 +93,11 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
+import android.os.SystemClock;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.Response;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -453,6 +459,8 @@ public class VideoActivity extends BaseActivity implements CustomKeyDownVod.List
         setText(mBinding.content, R.string.detail_content, item.getVodContent());
         setText(mBinding.director, R.string.detail_director, item.getVodDirector());
         mFlagAdapter.setItems(item.getVodFlags(), null);
+        mVodFlags = item.getVodFlags();
+        startSpeedTest();
         mBinding.content.setMaxLines(getMaxLines());
         mBinding.video.requestFocus();
         App.removeCallbacks(mR4);
@@ -524,6 +532,119 @@ public class VideoActivity extends BaseActivity implements CustomKeyDownVod.List
         mBinding.control.parse.setVisibility(isUseParse() ? View.VISIBLE : View.GONE);
         setQualityVisible(result.getUrl().isMulti());
         mQualityAdapter.addAll(result);
+    }
+
+    // Patch: measure time-to-first-byte of the first episode URL for every play source.
+    // Reuses the app's own OkHttp client (trust-all SSL, DNS, UA interceptors) — a bare client
+    // fails TLS handshakes on many collect-CDNs and would report everything as timeout.
+    // Poisoned-source detection: fully-ad sources (e.g. 猫眼资源 replaces the movie with a
+    // ~20-second porn/ad loop) have a finite playlist far shorter than any real episode.
+    // A genuine episode lasts >20min, so a playlist with #EXT-X-ENDLIST and total duration
+    // under 60s is removed from the source list. Live streams (no ENDLIST) are never blocked.
+    private static final long MIN_EPISODE_DURATION_MS = 60 * 1000;
+    private List<Flag> mVodFlags;
+
+    private void startSpeedTest() {
+        for (int i = 0; i < mFlagAdapter.size(); i++) {
+            Flag flag = (Flag) mFlagAdapter.get(i);
+            if (flag.getEpisodes().isEmpty()) continue;
+            App.submit(() -> {
+                int ms = 0;
+                boolean poison = false;
+                String url = flag.getEpisodes().get(0).getUrl();
+                if (url.startsWith("http")) {
+                    OkHttpClient client = OkHttp.client().newBuilder()
+                            .connectTimeout(4, TimeUnit.SECONDS).readTimeout(4, TimeUnit.SECONDS).callTimeout(8, TimeUnit.SECONDS).build();
+                    Request.Builder builder = new Request.Builder().url(url);
+                    okhttp3.Headers headers = getSite().getHeaders();
+                    if (headers.size() > 0) builder.headers(headers);
+                    long start = SystemClock.elapsedRealtime();
+                    String body = null;
+                    try (Response response = client.newCall(builder.build()).execute()) {
+                        java.io.InputStream in = response.body().byteStream();
+                        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                        byte[] buf = new byte[8192];
+                        int n = in.read(buf);
+                        ms = (int) (SystemClock.elapsedRealtime() - start);
+                        if (n > 0) out.write(buf, 0, n);
+                        if (out.toString("UTF-8").contains("#EXTM3U")) {
+                            while ((n = in.read(buf)) > 0 && out.size() < 300 * 1024) out.write(buf, 0, n);
+                            body = out.toString("UTF-8");
+                        }
+                    } catch (Exception ignored) {
+                        ms = -1;
+                    }
+                    poison = isPoisonedPlaylist(client, url, body, headers);
+                }
+                final int speed = ms;
+                final boolean blocked = poison;
+                App.post(() -> {
+                    if (blocked) {
+                        removePoisoned(flag);
+                    } else {
+                        flag.setSpeed(speed);
+                        int index = mFlagAdapter.indexOf(flag);
+                        if (index >= 0) mFlagAdapter.notifyItemRangeChanged(index, 1);
+                    }
+                });
+            });
+        }
+    }
+
+    private boolean isPoisonedPlaylist(OkHttpClient client, String url, String body, okhttp3.Headers headers) {
+        try {
+            if (body == null || !body.contains("#EXTM3U")) return false;
+            if (body.contains("#EXT-X-STREAM-INF")) {
+                String next = null;
+                for (String line : body.split("\n")) {
+                    line = line.trim();
+                    if (!line.isEmpty() && !line.startsWith("#")) {
+                        next = line;
+                        break;
+                    }
+                }
+                if (next == null) return false;
+                body = fetchBody(client, resolveUrl(url, next), headers);
+                if (body == null || !body.contains("#EXTM3U")) return false;
+            }
+            if (!body.contains("#EXT-X-ENDLIST")) return false;
+            java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("#EXTINF:([0-9.]+)").matcher(body);
+            double total = 0;
+            while (matcher.find()) total += Double.parseDouble(matcher.group(1));
+            return total > 0 && total * 1000 < MIN_EPISODE_DURATION_MS;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private String fetchBody(OkHttpClient client, String url, okhttp3.Headers headers) {
+        try {
+            Request.Builder builder = new Request.Builder().url(url);
+            if (headers.size() > 0) builder.headers(headers);
+            try (Response response = client.newCall(builder.build()).execute()) {
+                java.io.InputStream in = response.body().byteStream();
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0 && out.size() < 300 * 1024) out.write(buf, 0, n);
+                return out.toString("UTF-8");
+            }
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private String resolveUrl(String base, String link) {
+        okhttp3.HttpUrl parsed = okhttp3.HttpUrl.parse(base);
+        if (parsed == null) return link;
+        okhttp3.HttpUrl resolved = parsed.resolve(link.trim());
+        return resolved == null ? link : resolved.toString();
+    }
+
+    private void removePoisoned(Flag flag) {
+        mFlagAdapter.remove(flag);
+        if (mVodFlags != null) mVodFlags.remove(flag);
+        if (flag.isActivated() && mFlagAdapter.size() > 0) setFlagActivated((Flag) mFlagAdapter.get(0));
     }
 
     private void setFlagActivated(Flag item) {

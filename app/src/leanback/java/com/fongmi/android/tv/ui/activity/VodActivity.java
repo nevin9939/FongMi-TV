@@ -49,7 +49,11 @@ public class VodActivity extends BaseActivity implements TypePresenter.OnClickLi
     }
 
     public static void start(Activity activity, String key, Result result) {
-        if (result == null || result.getTypes().isEmpty()) return;
+        // Patch: show visible feedback instead of silent return when categories are missing
+        if (result == null || result.getTypes().isEmpty()) {
+            com.fongmi.android.tv.utils.Notify.show("点播暂无分类数据(接口未返回分类)");
+            return;
+        }
         Intent intent = new Intent(activity, VodActivity.class);
         intent.putExtra("key", key);
         intent.putExtra("result", result);

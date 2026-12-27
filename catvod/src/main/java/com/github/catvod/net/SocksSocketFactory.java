@@ -6,7 +6,6 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
-import java.net.Proxy;
 import java.net.Socket;
 import java.net.SocketAddress;
 import java.util.regex.Pattern;
@@ -30,17 +29,10 @@ public class SocksSocketFactory extends SocketFactory {
     private final String user;
     private final String pass;
 
-    public SocksSocketFactory(Proxy proxy, String auth) {
-        InetSocketAddress addr = (InetSocketAddress) proxy.address();
-        this.proxy = addr.isUnresolved() ? new InetSocketAddress(addr.getHostString(), addr.getPort()) : addr;
-        if (auth != null && auth.contains(":")) {
-            String[] up = auth.split(":", 2);
-            this.user = up[0];
-            this.pass = up[1];
-        } else {
-            this.user = null;
-            this.pass = null;
-        }
+    public SocksSocketFactory(ProxySpec spec) {
+        this.proxy = InetSocketAddress.createUnresolved(spec.host, spec.port);
+        this.user = spec.user;
+        this.pass = spec.pass;
     }
 
     @Override

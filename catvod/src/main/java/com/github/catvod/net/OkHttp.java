@@ -40,10 +40,8 @@ public class OkHttp {
     private OkHttpClient client;
     private OkHttpClient player;
     private OkDns dns;
-    private java.net.Proxy apiProxy;
-    private java.net.Proxy playerProxy;
-    private String apiAuth;
-    private String playerAuth;
+    private ProxySpec apiSpec;
+    private ProxySpec playerSpec;
 
     private static class Loader {
         static volatile OkHttp INSTANCE = new OkHttp();
@@ -95,25 +93,23 @@ public class OkHttp {
 
     public static OkHttpClient client() {
         if (get().client != null) return get().client;
-        return get().client = getBuilder(get().apiProxy, get().apiAuth).build();
+        return get().client = getBuilder(get().apiSpec).build();
     }
 
     public static OkHttpClient player() {
         if (get().player != null) return get().player;
-        return get().player = getBuilder(get().playerProxy, get().playerAuth).build();
+        return get().player = getBuilder(get().playerSpec).build();
     }
 
     // Patch: user-configured manual proxy. playback=false targets the VOD/API client,
     // playback=true targets the playback client used by ExoPlayer's OkHttpDataSource.
-    // Passing a null proxy restores direct connections for that channel.
-    public static void setProxy(boolean playback, java.net.Proxy proxy, String auth) {
+    // Passing a null spec restores direct connections for that channel.
+    public static void setProxy(boolean playback, ProxySpec spec) {
         if (playback) {
-            get().playerProxy = proxy;
-            get().playerAuth = auth;
+            get().playerSpec = spec;
             get().player = null;
         } else {
-            get().apiProxy = proxy;
-            get().apiAuth = auth;
+            get().apiSpec = spec;
             get().client = null;
         }
     }
@@ -215,22 +211,26 @@ public class OkHttp {
         return builder.build();
     }
 
-    private static OkHttpClient.Builder getBuilder(java.net.Proxy proxy, String auth) {
+    private static OkHttpClient.Builder getBuilder(ProxySpec spec) {
         OkHttpClient.Builder builder = new OkHttpClient.Builder().addInterceptor(new AdFilterInterceptor()).addInterceptor(requestInterceptor()).addInterceptor(authInterceptor()).addNetworkInterceptor(responseInterceptor()).connectTimeout(TIMEOUT, TimeUnit.MILLISECONDS).readTimeout(TIMEOUT, TimeUnit.MILLISECONDS).writeTimeout(TIMEOUT, TimeUnit.MILLISECONDS).dns(dns()).hostnameVerifier((hostname, session) -> true).sslSocketFactory(getSSLContext().getSocketFactory(), trustAllCertificates());
         HttpLoggingInterceptor logging = new HttpLoggingInterceptor().setLevel(HttpLoggingInterceptor.Level.BODY);
-        if (proxy != null) {
-            if (proxy.type() == java.net.Proxy.Type.SOCKS) {
+        if (spec != null) {
+            if (spec.type == ProxySpec.SOCKS) {
                 // Patch: Android's java.net.Socket(Proxy) SOCKS support is unreliable on old
                 // Android versions, so tunnel through our own SOCKS5 SocketFactory instead.
                 // The placeholder DNS keeps hostnames intact for remote (socks5h) resolution.
-                builder.socketFactory(new SocksSocketFactory(proxy, auth));
+                builder.socketFactory(new SocksSocketFactory(spec));
+                builder.dns(new SocksDns());
+            } else if (spec.type == ProxySpec.SS) {
+                // Patch: Shadowsocks AEAD tunnels through our own SocketFactory. The same
+                // placeholder DNS lets the SS server resolve hostnames remotely.
+                builder.socketFactory(new SsSocketFactory(spec));
                 builder.dns(new SocksDns());
             } else {
-                builder.proxy(proxy);
+                builder.proxy(new java.net.Proxy(java.net.Proxy.Type.HTTP, spec.address()));
                 builder.proxyAuthenticator((route, response) -> {
-                    if (auth == null || response.code() != 407 || response.request().header("Proxy-Authorization") != null) return null;
-                    String[] up = auth.split(":", 2);
-                    return response.request().newBuilder().header("Proxy-Authorization", okhttp3.Credentials.basic(up[0], up.length > 1 ? up[1] : "")).build();
+                    if (spec.user == null || response.code() != 407 || response.request().header("Proxy-Authorization") != null) return null;
+                    return response.request().newBuilder().header("Proxy-Authorization", okhttp3.Credentials.basic(spec.user, spec.pass == null ? "" : spec.pass)).build();
                 });
             }
         } else {

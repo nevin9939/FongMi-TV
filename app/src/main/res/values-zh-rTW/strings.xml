@@ -80,7 +80,7 @@
     <string name="setting_proxy_vod">點播走代理</string>
     <string name="setting_proxy_play">播放走代理</string>
     <string name="setting_proxy_unset">未設置</string>
-    <string name="setting_proxy_hint">[http://|socks://][用戶名:密碼@]地址:端口</string>
+    <string name="setting_proxy_hint">[http://|socks://|ss://][用戶名:密碼@]地址:端口</string>
     <string name="setting_proxy_saved">代理設置已保存</string>
     <string name="setting_proxy_invalid">代理地址無效</string>
     <string name="setting_cache">暫存</string>

@@ -41,11 +41,13 @@ public class SsSocketFactory extends SocketFactory {
     private static final byte[] SUBKEY_INFO = "ss-subkey".getBytes();
     private static final Pattern IPV4 = Pattern.compile("\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}");
 
-    private final InetSocketAddress server;
+    private final String serverHost;
+    private final int serverPort;
     private final String password;
 
     public SsSocketFactory(ProxySpec spec) {
-        this.server = InetSocketAddress.createUnresolved(spec.host, spec.port);
+        this.serverHost = spec.host;
+        this.serverPort = spec.port;
         this.password = spec.pass;
     }
 
@@ -91,7 +93,9 @@ public class SsSocketFactory extends SocketFactory {
         public void connect(SocketAddress endpoint, int timeout) throws IOException {
             if (!(endpoint instanceof InetSocketAddress)) throw new IOException("Unsupported endpoint " + endpoint);
             this.target = (InetSocketAddress) endpoint;
-            super.connect(server, timeout);
+            // Resolve the SS server here: Socket.connect does not resolve unresolved
+            // addresses on all platforms (desktop JDKs throw UnknownHostException).
+            super.connect(new InetSocketAddress(InetAddress.getByName(serverHost), serverPort), timeout);
             setSoTimeout(timeout);
             handshake();
         }

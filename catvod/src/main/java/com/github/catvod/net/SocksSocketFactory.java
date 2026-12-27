@@ -25,12 +25,14 @@ public class SocksSocketFactory extends SocketFactory {
 
     private static final Pattern IPV4 = Pattern.compile("\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}");
 
-    private final InetSocketAddress proxy;
+    private final String proxyHost;
+    private final int proxyPort;
     private final String user;
     private final String pass;
 
     public SocksSocketFactory(ProxySpec spec) {
-        this.proxy = InetSocketAddress.createUnresolved(spec.host, spec.port);
+        this.proxyHost = spec.host;
+        this.proxyPort = spec.port;
         this.user = spec.user;
         this.pass = spec.pass;
     }
@@ -72,7 +74,9 @@ public class SocksSocketFactory extends SocketFactory {
         public void connect(SocketAddress endpoint, int timeout) throws IOException {
             if (!(endpoint instanceof InetSocketAddress)) throw new IOException("Unsupported endpoint " + endpoint);
             this.target = (InetSocketAddress) endpoint;
-            super.connect(proxy, timeout);
+            // Resolve the proxy here: Socket.connect does not resolve unresolved
+            // addresses on all platforms (desktop JDKs throw UnknownHostException).
+            super.connect(new InetSocketAddress(InetAddress.getByName(proxyHost), proxyPort), timeout);
             handshake(timeout);
         }
 

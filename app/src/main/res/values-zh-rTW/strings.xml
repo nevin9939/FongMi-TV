@@ -76,7 +76,13 @@
     <string name="setting_incognito">無痕模式</string>
     <string name="setting_size">圖片尺寸</string>
     <string name="setting_doh">DoH</string>
-    <string name="setting_proxy">Proxy</string>
+    <string name="setting_proxy">代理伺服器</string>
+    <string name="setting_proxy_vod">點播走代理</string>
+    <string name="setting_proxy_play">播放走代理</string>
+    <string name="setting_proxy_unset">未設置</string>
+    <string name="setting_proxy_hint">[http://|socks://][用戶名:密碼@]地址:端口</string>
+    <string name="setting_proxy_saved">代理設置已保存</string>
+    <string name="setting_proxy_invalid">代理地址無效</string>
     <string name="setting_cache">暫存</string>
     <string name="setting_backup">備份</string>
     <string name="setting_restore">還原</string>

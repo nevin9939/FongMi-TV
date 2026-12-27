@@ -98,7 +98,10 @@ public class MediaSourceFactory implements MediaSource.Factory {
     }
 
     private HttpDataSource.Factory getHttpDataSourceFactory() {
-        if (httpDataSourceFactory == null) httpDataSourceFactory = new OkHttpDataSource.Factory(OkHttp.player());
+        // Patch: delegate each call to the current OkHttp.player() so a manual-proxy
+        // change (OkHttp.setProxy) takes effect on the next media source without
+        // recreating the player. OkHttp.player() is itself cached and cheap to query.
+        if (httpDataSourceFactory == null) httpDataSourceFactory = new OkHttpDataSource.Factory(request -> OkHttp.player().newCall(request));
         return httpDataSourceFactory;
     }
 }

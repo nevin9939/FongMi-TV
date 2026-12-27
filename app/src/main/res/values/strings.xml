@@ -77,7 +77,13 @@
     <string name="setting_incognito">Incognito mode</string>
     <string name="setting_size">Image size</string>
     <string name="setting_doh">DoH</string>
-    <string name="setting_proxy">Proxy</string>
+    <string name="setting_proxy">Proxy server</string>
+    <string name="setting_proxy_vod">Proxy for VOD sources</string>
+    <string name="setting_proxy_play">Proxy for playback</string>
+    <string name="setting_proxy_unset">Not set</string>
+    <string name="setting_proxy_hint">[http://|socks://][user:pass@]host:port</string>
+    <string name="setting_proxy_saved">Proxy settings saved</string>
+    <string name="setting_proxy_invalid">Invalid proxy address</string>
     <string name="setting_cache">Cache</string>
     <string name="setting_backup">Backup</string>
     <string name="setting_restore">Restore</string>

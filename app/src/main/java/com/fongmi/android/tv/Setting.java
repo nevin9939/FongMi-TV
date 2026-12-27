@@ -293,4 +293,29 @@ public class Setting {
     public static boolean hasFileManager() {
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && (new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + App.get().getPackageName())).resolveActivity(App.get().getPackageManager()) != null || new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION).resolveActivity(App.get().getPackageManager()) != null);
     }
+
+    // Patch: manual network proxy settings. Address format "[http://|socks://][user:pass@]host:port".
+    public static String getProxyAddr() {
+        return Prefers.getString("proxy_addr");
+    }
+
+    public static void putProxyAddr(String addr) {
+        Prefers.put("proxy_addr", addr);
+    }
+
+    public static boolean isProxyVod() {
+        return Prefers.getBoolean("proxy_vod", false);
+    }
+
+    public static void putProxyVod(boolean value) {
+        Prefers.put("proxy_vod", value);
+    }
+
+    public static boolean isProxyPlay() {
+        return Prefers.getBoolean("proxy_play", false);
+    }
+
+    public static void putProxyPlay(boolean value) {
+        Prefers.put("proxy_play", value);
+    }
 }

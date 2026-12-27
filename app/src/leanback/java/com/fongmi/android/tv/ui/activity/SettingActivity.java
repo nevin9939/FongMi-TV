@@ -31,12 +31,14 @@ import com.fongmi.android.tv.ui.dialog.ConfigDialog;
 import com.fongmi.android.tv.ui.dialog.DohDialog;
 import com.fongmi.android.tv.ui.dialog.HistoryDialog;
 import com.fongmi.android.tv.ui.dialog.LiveDialog;
+import com.fongmi.android.tv.ui.dialog.ProxyDialog;
 import com.fongmi.android.tv.ui.dialog.RestoreDialog;
 import com.fongmi.android.tv.ui.dialog.SiteDialog;
 import com.fongmi.android.tv.utils.FileChooser;
 import com.fongmi.android.tv.utils.FileUtil;
 import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.utils.PermissionUtil;
+import com.fongmi.android.tv.utils.ProxyUtil;
 import com.fongmi.android.tv.utils.ResUtil;
 import com.github.catvod.bean.Doh;
 import com.github.catvod.net.OkHttp;
@@ -92,6 +94,40 @@ public class SettingActivity extends BaseActivity implements ConfigCallback, Sit
         mBinding.dohText.setText(getDohList()[getDohIndex()]);
         mBinding.incognitoText.setText(getSwitch(Setting.isIncognito()));
         mBinding.sizeText.setText((size = ResUtil.getStringArray(R.array.select_size))[Setting.getSize()]);
+        setProxyText();
+        mBinding.proxyVodText.setText(getSwitch(Setting.isProxyVod()));
+        mBinding.proxyPlayText.setText(getSwitch(Setting.isProxyPlay()));
+    }
+
+    private void setProxyText() {
+        mBinding.proxyAddrText.setText(Setting.getProxyAddr().isEmpty() ? getString(R.string.setting_proxy_unset) : Setting.getProxyAddr());
+    }
+
+    private void setProxyAddr(View view) {
+        ProxyDialog.create(this).set(Setting.getProxyAddr()).listener(addr -> {
+            if (!addr.isEmpty() && !ProxyUtil.isValid(addr)) {
+                Notify.show(R.string.setting_proxy_invalid);
+                return;
+            }
+            Setting.putProxyAddr(addr);
+            ProxyUtil.apply();
+            setProxyText();
+            Notify.show(R.string.setting_proxy_saved);
+        }).show(this);
+    }
+
+    private void setProxyVod(View view) {
+        Setting.putProxyVod(!Setting.isProxyVod());
+        mBinding.proxyVodText.setText(getSwitch(Setting.isProxyVod()));
+        ProxyUtil.apply();
+        Notify.show(R.string.setting_proxy_saved);
+    }
+
+    private void setProxyPlay(View view) {
+        Setting.putProxyPlay(!Setting.isProxyPlay());
+        mBinding.proxyPlayText.setText(getSwitch(Setting.isProxyPlay()));
+        ProxyUtil.apply();
+        Notify.show(R.string.setting_proxy_saved);
     }
 
     private void setCacheText() {
@@ -121,6 +157,9 @@ public class SettingActivity extends BaseActivity implements ConfigCallback, Sit
         mBinding.liveHome.setOnClickListener(this::onLiveHome);
         mBinding.wall.setOnLongClickListener(this::onWallEdit);
         mBinding.incognito.setOnClickListener(this::setIncognito);
+        mBinding.proxyAddr.setOnClickListener(this::setProxyAddr);
+        mBinding.proxyVod.setOnClickListener(this::setProxyVod);
+        mBinding.proxyPlay.setOnClickListener(this::setProxyPlay);
         mBinding.vodHistory.setOnClickListener(this::onVodHistory);
         mBinding.liveHistory.setOnClickListener(this::onLiveHistory);
         mBinding.wallDefault.setOnClickListener(this::setWallDefault);

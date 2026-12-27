@@ -40,6 +40,10 @@ public class OkHttp {
     private OkHttpClient client;
     private OkHttpClient player;
     private OkDns dns;
+    private java.net.Proxy apiProxy;
+    private java.net.Proxy playerProxy;
+    private String apiAuth;
+    private String playerAuth;
 
     private static class Loader {
         static volatile OkHttp INSTANCE = new OkHttp();
@@ -91,12 +95,27 @@ public class OkHttp {
 
     public static OkHttpClient client() {
         if (get().client != null) return get().client;
-        return get().client = getBuilder().build();
+        return get().client = getBuilder(get().apiProxy, get().apiAuth).build();
     }
 
     public static OkHttpClient player() {
         if (get().player != null) return get().player;
-        return get().player = getBuilder().build();
+        return get().player = getBuilder(get().playerProxy, get().playerAuth).build();
+    }
+
+    // Patch: user-configured manual proxy. playback=false targets the VOD/API client,
+    // playback=true targets the playback client used by ExoPlayer's OkHttpDataSource.
+    // Passing a null proxy restores direct connections for that channel.
+    public static void setProxy(boolean playback, java.net.Proxy proxy, String auth) {
+        if (playback) {
+            get().playerProxy = proxy;
+            get().playerAuth = auth;
+            get().player = null;
+        } else {
+            get().apiProxy = proxy;
+            get().apiAuth = auth;
+            get().client = null;
+        }
     }
 
     public static OkHttpClient client(long timeout) {
@@ -196,12 +215,21 @@ public class OkHttp {
         return builder.build();
     }
 
-    private static OkHttpClient.Builder getBuilder() {
+    private static OkHttpClient.Builder getBuilder(java.net.Proxy proxy, String auth) {
         OkHttpClient.Builder builder = new OkHttpClient.Builder().addInterceptor(new AdFilterInterceptor()).addInterceptor(requestInterceptor()).addInterceptor(authInterceptor()).addNetworkInterceptor(responseInterceptor()).connectTimeout(TIMEOUT, TimeUnit.MILLISECONDS).readTimeout(TIMEOUT, TimeUnit.MILLISECONDS).writeTimeout(TIMEOUT, TimeUnit.MILLISECONDS).dns(dns()).hostnameVerifier((hostname, session) -> true).sslSocketFactory(getSSLContext().getSocketFactory(), trustAllCertificates());
         HttpLoggingInterceptor logging = new HttpLoggingInterceptor().setLevel(HttpLoggingInterceptor.Level.BODY);
-        builder.proxyAuthenticator(authenticator());
+        if (proxy != null) {
+            builder.proxy(proxy);
+            builder.proxyAuthenticator((route, response) -> {
+                if (auth == null || response.code() != 407 || response.request().header("Proxy-Authorization") != null) return null;
+                String[] up = auth.split(":", 2);
+                return response.request().newBuilder().header("Proxy-Authorization", okhttp3.Credentials.basic(up[0], up.length > 1 ? up[1] : "")).build();
+            });
+        } else {
+            builder.proxyAuthenticator(authenticator());
+            builder.proxySelector(selector());
+        }
         //builder.addNetworkInterceptor(logging);
-        builder.proxySelector(selector());
         return builder;
     }
 

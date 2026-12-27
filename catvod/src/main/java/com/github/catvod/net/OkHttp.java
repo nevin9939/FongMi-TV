@@ -219,12 +219,20 @@ public class OkHttp {
         OkHttpClient.Builder builder = new OkHttpClient.Builder().addInterceptor(new AdFilterInterceptor()).addInterceptor(requestInterceptor()).addInterceptor(authInterceptor()).addNetworkInterceptor(responseInterceptor()).connectTimeout(TIMEOUT, TimeUnit.MILLISECONDS).readTimeout(TIMEOUT, TimeUnit.MILLISECONDS).writeTimeout(TIMEOUT, TimeUnit.MILLISECONDS).dns(dns()).hostnameVerifier((hostname, session) -> true).sslSocketFactory(getSSLContext().getSocketFactory(), trustAllCertificates());
         HttpLoggingInterceptor logging = new HttpLoggingInterceptor().setLevel(HttpLoggingInterceptor.Level.BODY);
         if (proxy != null) {
-            builder.proxy(proxy);
-            builder.proxyAuthenticator((route, response) -> {
-                if (auth == null || response.code() != 407 || response.request().header("Proxy-Authorization") != null) return null;
-                String[] up = auth.split(":", 2);
-                return response.request().newBuilder().header("Proxy-Authorization", okhttp3.Credentials.basic(up[0], up.length > 1 ? up[1] : "")).build();
-            });
+            if (proxy.type() == java.net.Proxy.Type.SOCKS) {
+                // Patch: Android's java.net.Socket(Proxy) SOCKS support is unreliable on old
+                // Android versions, so tunnel through our own SOCKS5 SocketFactory instead.
+                // The placeholder DNS keeps hostnames intact for remote (socks5h) resolution.
+                builder.socketFactory(new SocksSocketFactory(proxy, auth));
+                builder.dns(new SocksDns());
+            } else {
+                builder.proxy(proxy);
+                builder.proxyAuthenticator((route, response) -> {
+                    if (auth == null || response.code() != 407 || response.request().header("Proxy-Authorization") != null) return null;
+                    String[] up = auth.split(":", 2);
+                    return response.request().newBuilder().header("Proxy-Authorization", okhttp3.Credentials.basic(up[0], up.length > 1 ? up[1] : "")).build();
+                });
+            }
         } else {
             builder.proxyAuthenticator(authenticator());
             builder.proxySelector(selector());
